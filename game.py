@@ -1,5 +1,3 @@
-"""Ігрова сесія: карта, герой, інвентар, взаємодія з тайлами."""
-import copy
 import random
 
 import pygame
@@ -7,69 +5,95 @@ import pygame
 import hud
 import level
 import menus
+import ui
 from assets import load_image
 from battle import Battle
 from character import Enemy, Hero, Item
-from config import HEIGHT, TILE_SIZE, WIDTH, quit_game
+from config import MAP_HEIGHT, MAP_WIDTH, TILE_SIZE, TILE_ZOOM, quit_game
 from inventory import Inventory
+from mapgen import generate_level
 
 CHEST_CHOICES = 3
 
 
+def enemy_danger(data):
+    return data["hp"] + data["shield"] + 2 * data["attack"]
+
+
 class Game:
-    def __init__(self, items, enemies):
-        """items - список словників з gamedata.load_items, enemies - {tile: словник}."""
-        self.screen = pygame.display.get_surface()
+    def __init__(self, items, enemies, seed=None):
         self.item_data = items
         self.enemy_data = enemies
-        self.map = copy.deepcopy(level.MAP_DATA)
+
+        order = sorted(enemies, key=lambda tile: enemy_danger(enemies[tile]))
+        self.level = generate_level(order, width=MAP_WIDTH, height=MAP_HEIGHT, seed=seed)
+        self.map = self.level.grid
+        self.under = self.level.under
 
         self.tile_paths = dict(level.TILE_IMAGES)
         self.tile_paths.update({tile: data["image"] for tile, data in enemies.items()})
         self.walkable = level.WALKABLE_TILES | set(enemies)
 
-        self.hero = Hero("photo/hero.png", self._spawn_position(), tile_size=TILE_SIZE, scale=1)
+        spawn_x, spawn_y = self.level.spawn
+        self.hero = Hero("photo/hero.png", (spawn_x * TILE_SIZE, spawn_y * TILE_SIZE),
+                         tile_size=TILE_SIZE, scale=1)
         self.inventory = Inventory()
         start = next(d for d in items if d["start"])
         self.inventory.equip(0, Item.from_data(start), self.hero)
 
-    def _spawn_position(self):
-        """Герой з'являється під будинком; якщо будинку немає - у (0, 0)."""
-        for y, row in enumerate(self.map):
-            for x, tile in enumerate(row):
-                if tile == level.TILE_HOUSE:
-                    return x * TILE_SIZE, (y + 1) * TILE_SIZE
-        return 0, 0
 
-    # ---------- малювання ----------
+    def _camera(self, lay):
+        tile_px = max(8, round(TILE_SIZE * lay.scale * TILE_ZOOM))
+        zoom = tile_px / TILE_SIZE
+        vx, vy, vw, vh = lay.viewport
+        cols, rows = len(self.map[0]), len(self.map)
+        hero_x = self.hero.rect.centerx * zoom
+        hero_y = self.hero.rect.centery * zoom
 
-    def _offset(self):
-        return WIDTH // 2 - self.hero.rect.centerx, HEIGHT // 2 - self.hero.rect.centery
+        def axis(start, size, map_px, hero_px):
+            if map_px <= size:
+                return start + (size - map_px) // 2
+            ideal = round(start + size / 2 - hero_px)
+            return max(start + size - map_px, min(start, ideal))
 
-    def _draw_map(self, offset):
-        for y, row in enumerate(self.map):
-            for x, tile in enumerate(row):
-                px, py = x * TILE_SIZE + offset[0], y * TILE_SIZE + offset[1]
-                if -TILE_SIZE < px < WIDTH and -TILE_SIZE < py < HEIGHT:  # лише видимі тайли
-                    self.screen.blit(load_image(self.tile_paths[tile]), (px, py))
+        return tile_px, axis(vx, vw, cols * tile_px, hero_x), axis(vy, vh, rows * tile_px, hero_y)
+
+    def _tile_surface(self, tile, zoom):
+        raw = load_image(self.tile_paths[tile])
+        size = (max(1, round(raw.get_width() * zoom)), max(1, round(raw.get_height() * zoom)))
+        return load_image(self.tile_paths[tile], size)
 
     def draw_world(self):
-        """Карта + герой + HUD. Використовується і як фон для меню."""
-        offset = self._offset()
-        self.screen.fill((0, 0, 0))
-        self._draw_map(offset)
-        self.hero.draw(self.screen, offset)
-        hud.draw_hud(self.screen, self.hero, self.inventory)
+        screen = ui.screen()
+        lay = ui.layout()
+        screen.fill((0, 0, 0))
 
-    # ---------- головний цикл ----------
+        tile_px, ox, oy = self._camera(lay)
+        zoom = tile_px / TILE_SIZE
+        vx, vy, vw, vh = lay.viewport
+        cols, rows = len(self.map[0]), len(self.map)
+
+        screen.set_clip(pygame.Rect(vx, vy, vw, vh))
+        first_col, last_col = max(0, (vx - ox) // tile_px), min(cols - 1, (vx + vw - ox) // tile_px)
+        first_row, last_row = max(0, (vy - oy) // tile_px), min(rows - 1, (vy + vh - oy) // tile_px)
+        for y in range(first_row, last_row + 1):
+            row = self.map[y]
+            for x in range(first_col, last_col + 1):
+                screen.blit(self._tile_surface(row[x], zoom), (ox + x * tile_px, oy + y * tile_px))
+        hero_pos = (ox + round(self.hero.rect.x * zoom), oy + round(self.hero.rect.y * zoom))
+        self.hero.draw(screen, hero_pos, tile_px)
+        screen.set_clip(None)
+
+        hud.draw_hud(screen, self.hero, self.inventory)
+
 
     def run(self):
-        """Повертає "menu" (вихід у меню) або "restart" (почати заново)."""
         clock = pygame.time.Clock()
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     quit_game()
+                ui.handle_global_event(event)
                 if event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
                         if menus.pause_menu(self.draw_world) == "menu":
@@ -87,7 +111,6 @@ class Game:
             pygame.display.flip()
             clock.tick(60)
 
-    # ---------- події на тайлах ----------
 
     def _handle_tile(self):
         x, y = self.hero.tile_pos
@@ -109,7 +132,7 @@ class Game:
             return menus.end_screen("Ви програли!", (255, 0, 0),
                                     ["Натисніть ESC, щоб вийти", "Натисніть R, щоб почати заново"],
                                     "audio/opoveschenie-o-proigryishe.mp3", allow_restart=True)
-        self.map[y][x] = data["replace_tile"]
+        self.map[y][x] = self.under[(x, y)]
         if not self._enemies_left():
             self._unlock_house()
         return None
@@ -118,9 +141,8 @@ class Game:
         return any(tile in self.enemy_data for row in self.map for tile in row)
 
     def _unlock_house(self):
-        """Після перемоги над усіма ворогами будинок стає фінальним."""
-        self.map = [[level.TILE_HOUSE_FINAL if t == level.TILE_HOUSE else t for t in row]
-                    for row in self.map]
+        hx, hy = self.level.house
+        self.map[hy][hx] = level.TILE_HOUSE_FINAL
 
     def _open_chest(self, x, y):
         pool = [d for d in self.item_data if d["chest"]]

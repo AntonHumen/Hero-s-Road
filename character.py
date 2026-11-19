@@ -4,12 +4,11 @@ from abilities import create_ability
 from assets import load_image
 from stats import Stats
 
-ITEM_SIZE = (100, 100)
-
 
 class Hero:
     def __init__(self, image_path, pos, tile_size=64, scale=1.0):
         size = int(tile_size * scale)
+        self.image_path = image_path
         self.image = load_image(image_path, (size, size))
         self.rect = self.image.get_rect(topleft=pos)
 
@@ -58,8 +57,8 @@ class Hero:
                 self.move_dir = name
                 break
 
-    def draw(self, surface, offset=(0, 0)):
-        surface.blit(self.image, (self.rect.x + offset[0], self.rect.y + offset[1]))
+    def draw(self, surface, pos, size):
+        surface.blit(load_image(self.image_path, (size, size)), pos)
 
 
 class Enemy:
@@ -73,7 +72,6 @@ class Enemy:
 
     @classmethod
     def from_data(cls, d):
-        """Створює ворога зі словника, провалідованого у gamedata."""
         return cls(d["name"], d["hp"], d["shield"], d["attack"], d["speed"],
                    d["image"], create_ability(d["ability"]), d["description"])
 
@@ -82,19 +80,15 @@ class Item:
     is_empty = False
 
     def __init__(self, image_path, border_image_path=None, hp=0, shield=0, attack=0,
-                 speed=0, item_size=ITEM_SIZE, border_size=None, description="",
-                 item_type="item", lifesteal=0, item_id=None):
+                 speed=0, description="", item_type="item", lifesteal=0, item_id=None):
         self.id = item_id
-        self.image = load_image(image_path, item_size, smooth=True)
-        self.border_image = None
-        if border_image_path:
-            self.border_image = load_image(border_image_path, border_size or item_size, smooth=True)
-
+        self.image_path = image_path
+        self.border_path = border_image_path
         self.hp_mod = hp
         self.shield_mod = shield
         self.attack_mod = attack
         self.speed_mod = speed
-        self.lifesteal = lifesteal  # скільки hp відновлює власник при кожному ударі
+        self.lifesteal = lifesteal
         self.description = description
         self.type = item_type
 
@@ -122,21 +116,16 @@ class Item:
         s.attack -= self.attack_mod
         s.speed -= self.speed_mod
 
-    def draw(self, surface, pos, selected=False):
-        x, y = pos
-        surface.blit(self.image, (x, y))
-        if selected and self.border_image:
-            surface.blit(self.border_image, (
-                x - (self.border_image.get_width() - self.image.get_width()) // 2,
-                y - (self.border_image.get_height() - self.image.get_height()) // 2))
+    def draw(self, surface, pos, size, selected=False):
+        surface.blit(load_image(self.image_path, (size, size), smooth=True), pos)
+        if selected and self.border_path:
+            surface.blit(load_image(self.border_path, (size, size), smooth=True), pos)
 
 
 class EmptyItem:
-    """Порожній слот інвентарю (Null Object): усі методи безпечні."""
     is_empty = True
     id = None
     type = "empty"
-    image = None
     description = ""
     hp_mod = shield_mod = attack_mod = speed_mod = lifesteal = 0
 
@@ -146,5 +135,5 @@ class EmptyItem:
     def remove_effect(self, target):
         pass
 
-    def draw(self, surface, pos, selected=False):
+    def draw(self, surface, pos, size, selected=False):
         pass

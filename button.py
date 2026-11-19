@@ -2,13 +2,15 @@ import pygame
 
 
 class _BaseButton:
-    """Спільна логіка кнопок: зображення, звук, hover, клік."""
 
     def __init__(self, x, y, width, height, text, image_path, sound_path=None):
         self.x, self.y, self.width, self.height = x, y, width, height
         self.text = text
-        self.image = pygame.transform.scale(pygame.image.load(image_path), (width, height))
-        self.rect = self.image.get_rect(topleft=(x, y))
+        self._base = pygame.image.load(image_path)
+        self._size = None
+        self.image = None
+        self.rect = pygame.Rect(x, y, width, height)
+        self._rescale(width, height)
 
         self.sound = None
         if sound_path:
@@ -18,10 +20,21 @@ class _BaseButton:
         self.is_hovered = False
         self._font = None
 
-    @staticmethod
-    def _load(path, size=None):
-        img = pygame.image.load(path)
-        return pygame.transform.scale(img, size) if size else img
+    def _rescale(self, w, h):
+        if self._size != (w, h):
+            self._size = (w, h)
+            self.image = pygame.transform.scale(self._base, (w, h))
+            self._on_rescale(w, h)
+
+    def _on_rescale(self, w, h):
+        pass
+
+    def apply_layout(self, lay):
+        x, y = lay.pt(self.x, self.y)
+        w, h = lay.px(self.width), lay.px(self.height)
+        self.rect = pygame.Rect(x, y, w, h)
+        self._rescale(w, h)
+        self._arrow_scale = lay.scale
 
     def check_hover(self, mouse_pos):
         self.is_hovered = self.rect.collidepoint(mouse_pos)
@@ -41,30 +54,40 @@ class _BaseButton:
 
 
 class ImageButton(_BaseButton):
-    """Кнопка зі стрілками зліва й справа при наведенні."""
 
     def __init__(self, x, y, width, height, text, image_path,
                  hover_image_left_path=None, hover_image_right_path=None,
                  hover_left_size=None, hover_right_size=None, sound_path=None):
+        self._arrows = {}
+        self._arrow_cache = {}
+        self._arrow_scale = 1.0
         super().__init__(x, y, width, height, text, image_path, sound_path)
-        self.hover_image_left = (self._load(hover_image_left_path, hover_left_size)
-                                 if hover_image_left_path else None)
-        self.hover_image_right = (self._load(hover_image_right_path, hover_right_size)
-                                  if hover_image_right_path else None)
+        for side, path, size in (("left", hover_image_left_path, hover_left_size),
+                                 ("right", hover_image_right_path, hover_right_size)):
+            if path:
+                self._arrows[side] = (pygame.image.load(path), size)
+
+    def _arrow(self, side):
+        base, size = self._arrows[side]
+        w, h = size if size else base.get_size()
+        key = (side, max(1, round(w * self._arrow_scale)), max(1, round(h * self._arrow_scale)))
+        if key not in self._arrow_cache:
+            self._arrow_cache[key] = pygame.transform.scale(base, key[1:])
+        return self._arrow_cache[key]
 
     def draw(self, screen):
         screen.blit(self.image, self.rect.topleft)
         self._draw_text(screen)
         if not self.is_hovered:
             return
-        if self.hover_image_left:
-            screen.blit(self.hover_image_left, (
-                self.rect.left - self.hover_image_left.get_width() - 10,
-                self.rect.centery - self.hover_image_left.get_height() // 2))
-        if self.hover_image_right:
-            screen.blit(self.hover_image_right, (
-                self.rect.right + 10,
-                self.rect.centery - self.hover_image_right.get_height() // 2))
+        gap = max(2, round(10 * self._arrow_scale))
+        if "left" in self._arrows:
+            img = self._arrow("left")
+            screen.blit(img, (self.rect.left - img.get_width() - gap,
+                              self.rect.centery - img.get_height() // 2))
+        if "right" in self._arrows:
+            img = self._arrow("right")
+            screen.blit(img, (self.rect.right + gap, self.rect.centery - img.get_height() // 2))
 
     def handle_event(self, event):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.is_hovered:
@@ -72,15 +95,21 @@ class ImageButton(_BaseButton):
 
 
 class ImageButton2(_BaseButton):
-    """Кнопка з окремими зображеннями для станів hover/pressed."""
 
     def __init__(self, x, y, width, height, text, image_path,
                  hover_image_path=None, pressed_image_path=None, sound_path=None):
-        super().__init__(x, y, width, height, text, image_path, sound_path)
-        size = (width, height)
-        self.hover_image = self._load(hover_image_path, size) if hover_image_path else None
-        self.pressed_image = self._load(pressed_image_path, size) if pressed_image_path else None
+        self._hover_base = pygame.image.load(hover_image_path) if hover_image_path else None
+        self._pressed_base = pygame.image.load(pressed_image_path) if pressed_image_path else None
+        self.hover_image = None
+        self.pressed_image = None
         self.is_pressed = False
+        super().__init__(x, y, width, height, text, image_path, sound_path)
+
+    def _on_rescale(self, w, h):
+        if self._hover_base:
+            self.hover_image = pygame.transform.scale(self._hover_base, (w, h))
+        if self._pressed_base:
+            self.pressed_image = pygame.transform.scale(self._pressed_base, (w, h))
 
     def draw(self, screen):
         if self.is_pressed and self.pressed_image:

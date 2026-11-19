@@ -1,17 +1,34 @@
+import os
 import sys
 
 import pygame
 
 import menus
-from config import HEIGHT, WIDTH
+import ui
 from game import Game
 from gamedata import DataError, load_enemies, load_items
 
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _enable_dpi_awareness():
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
 
 def main():
+    _enable_dpi_awareness()
     pygame.init()
     pygame.display.set_caption("Game")
-    pygame.display.set_mode((WIDTH, HEIGHT))
+    ui.create_window()
 
     try:
         items = load_items()
@@ -27,7 +44,7 @@ def main():
             if menus.main_menu() == "quit":
                 break
             state = "play"
-        else:  # "play" або "restart"
+        else:
             state = Game(items, enemies).run()
     pygame.quit()
 

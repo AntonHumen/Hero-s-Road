@@ -1,17 +1,17 @@
-"""Глобальні константи та налаштування користувача."""
 import json
 import sys
 
 import pygame
 
-WIDTH, HEIGHT = 1920, 1080
 TILE_SIZE = 64
+TILE_ZOOM = 1.0
+START_FULLSCREEN = True
+MAP_WIDTH, MAP_HEIGHT = 61, 51
 SETTINGS_PATH = "settings.json"
 DEFAULT_SETTINGS = {"volume": 1.0}
 
 
 def load_settings():
-    """Читає settings.json; при будь-якій проблемі повертає значення за замовчуванням."""
     settings = dict(DEFAULT_SETTINGS)
     try:
         with open(SETTINGS_PATH, "r", encoding="utf-8") as f:

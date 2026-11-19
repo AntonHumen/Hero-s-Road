@@ -1,14 +1,9 @@
-"""Кеш ресурсів: кожне зображення, шрифт і звук завантажується з диска один раз.
-
-Усі функції викликати тільки ПІСЛЯ pygame.display.set_mode (потрібен convert_alpha).
-Повернені Surface спільні - перед зміною (наприклад set_alpha) робіть .copy().
-"""
 from functools import lru_cache
 
 import pygame
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=512)
 def load_image(path, size=None, smooth=False):
     image = pygame.image.load(path).convert_alpha()
     if size is not None:
@@ -17,7 +12,7 @@ def load_image(path, size=None, smooth=False):
     return image
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=128)
 def load_font(path, size):
     return pygame.font.Font(path, size)
 

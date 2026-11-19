@@ -1,19 +1,23 @@
-"""Спільні функції малювання: HUD, підказки предметів, спливаючі цифри."""
 import pygame
 
-from assets import load_font, load_image
-from config import HEIGHT, WIDTH
+import ui
+from assets import load_image
 
 PIXEL_FONT = "8bit2.ttf"
 _ICON_FILES = {"hp": "hp", "attack": "atack", "shield": "shield", "speed": "speed"}
 
 
 def hud_font():
-    return load_font("8bit.ttf", 36)
+    return ui.font("8bit.ttf", 36)
 
 
 def stat_icon(stat, size=(60, 60), smooth=False):
     return load_image(f"photo/characteristics/{_ICON_FILES[stat]}.png", size, smooth)
+
+
+def design_icon(stat, design_size=60, smooth=False):
+    n = ui.layout().px(design_size)
+    return stat_icon(stat, (n, n), smooth)
 
 
 def draw_icon_with_value(surface, icon, value, pos, font, color=(255, 255, 255), padding=10):
@@ -47,22 +51,23 @@ def draw_wrapped_text(surface, text, font, color, rect, line_height):
 
 
 def draw_item_stats(surface, item):
-    """Підказка біля курсора: бонуси предмета та опис."""
     if item is None or item.is_empty:
         return
 
-    value_font = load_font(PIXEL_FONT, 32)
-    desc_font = load_font(PIXEL_FONT, 20)
-    icon_size = (32, 32)
+    lay = ui.layout()
+    value_font = ui.font(PIXEL_FONT, 32)
+    desc_font = ui.font(PIXEL_FONT, 20)
+    icon_px = lay.px(32)
+    icon_size = (icon_px, icon_px)
 
     stats = [(stat_icon(stat, icon_size, smooth=True), value)
              for stat, value in (("hp", item.hp_mod), ("shield", item.shield_mod),
                                  ("attack", item.attack_mod), ("speed", item.speed_mod))
              if value != 0]
 
-    padding, spacing = 8, 6
-    stat_height = len(stats) * (icon_size[1] + spacing) - spacing if stats else 0
-    stat_width = icon_size[0] + 8 + max((value_font.size(f"{v:+d}")[0] for _, v in stats), default=0)
+    padding, spacing, gap = lay.px(8), lay.px(6), lay.px(8)
+    stat_height = len(stats) * (icon_px + spacing) - spacing if stats else 0
+    stat_width = icon_px + gap + max((value_font.size(f"{v:+d}")[0] for _, v in stats), default=0)
 
     desc_surfs = [desc_font.render(line, True, (255, 255, 255))
                   for line in item.description.split("\n")] if item.description else []
@@ -73,7 +78,9 @@ def draw_item_stats(surface, item):
     height = stat_height + (padding * 2 if stats else 0) + (desc_height + padding if desc_surfs else 0)
 
     mx, my = pygame.mouse.get_pos()
-    rect = pygame.Rect(min(mx + 20, WIDTH - width), min(my + 20, HEIGHT - height), width, height)
+    sw, sh = surface.get_size()
+    offset = lay.px(20)
+    rect = pygame.Rect(max(0, min(mx + offset, sw - width)), max(0, min(my + offset, sh - height)), width, height)
 
     background = pygame.Surface((width, height), pygame.SRCALPHA)
     background.fill((40, 40, 40, 230))
@@ -84,8 +91,8 @@ def draw_item_stats(surface, item):
     for icon, value in stats:
         surface.blit(icon, (rect.x + padding, y))
         text = value_font.render(f"{value:+d}", True, (255, 255, 255))
-        surface.blit(text, (rect.x + padding + icon_size[0] + 8, y + (icon_size[1] - text.get_height()) // 2))
-        y += icon_size[1] + spacing
+        surface.blit(text, (rect.x + padding + icon_px + gap, y + (icon_px - text.get_height()) // 2))
+        y += icon_px + spacing
 
     if desc_surfs:
         if stats:
@@ -96,49 +103,50 @@ def draw_item_stats(surface, item):
 
 
 def draw_hud(surface, hero, inventory):
-    """Ліва панель: характеристики героя та інвентар."""
-    lines = load_image("photo/menu_lines.png", (1550, 871))
-    surface.blit(lines, (WIDTH // 2 - lines.get_width() // 2, HEIGHT // 2 - lines.get_height() // 2))
+    lay = ui.layout()
+    ui.draw_frame(surface, lay)
 
     font = hud_font()
     s = hero.stats
     for stat, value, y in (("hp", s.hp, 125), ("attack", s.attack, 190),
                            ("shield", s.shield, 252), ("speed", s.speed, 315)):
-        draw_icon_with_value(surface, stat_icon(stat), value, (220, y), font)
+        draw_icon_with_value(surface, design_icon(stat), value, lay.pt(220, y, "left"), font,
+                             padding=lay.px(10))
 
     inventory.draw(surface)
     draw_item_stats(surface, inventory.item_at(pygame.mouse.get_pos()))
 
 
 class DamagePopup:
-    """Цифра зі значком, що спливає вгору та згасає."""
     COLORS = {"damage": ((255, 0, 0), "-"), "heal": ((0, 255, 0), "+"),
               "buff": ((255, 165, 0), "+"), "debuff": ((255, 165, 0), "-")}
 
-    def __init__(self, amount, icon, pos, font, kind="damage"):
+    def __init__(self, amount, stat, pos, kind="damage"):
         self.amount = amount
-        self.icon = icon
+        self.stat = stat
         self.x, self.y = pos
-        self.font = font
         self.kind = kind
         self.start_time = pygame.time.get_ticks()
         self.duration = 1000
         self.alpha = 255
-        self.offset_y = 0
+        self.progress = 0.0
 
     def update(self):
         elapsed = pygame.time.get_ticks() - self.start_time
         if elapsed > self.duration:
             return False
-        self.offset_y = -(elapsed / self.duration) * 30
-        self.alpha = 255 * (1 - elapsed / self.duration)
+        self.progress = elapsed / self.duration
+        self.alpha = 255 * (1 - self.progress)
         return True
 
     def draw(self, surface):
+        lay = ui.layout()
         color, sign = self.COLORS[self.kind]
-        text = self.font.render(f"{sign}{abs(self.amount)}", True, color)
+        x, y = lay.pt(self.x, self.y)
+        y -= round(30 * lay.scale * self.progress)
+        text = hud_font().render(f"{sign}{abs(self.amount)}", True, color)
         text.set_alpha(self.alpha)
-        icon = self.icon.copy()
+        icon = design_icon(self.stat).copy()
         icon.set_alpha(self.alpha)
-        surface.blit(icon, (self.x, self.y + self.offset_y))
-        surface.blit(text, (self.x + self.icon.get_width() + 5, self.y + self.offset_y))
+        surface.blit(icon, (x, y))
+        surface.blit(text, (x + icon.get_width() + lay.px(5), y))

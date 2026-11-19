@@ -1,4 +1,3 @@
-"""Завантаження та валідація ігрових даних (предмети, вороги) з JSON."""
 import json
 
 from abilities import ABILITIES
@@ -11,7 +10,7 @@ STAT_FIELDS = ("hp", "attack", "shield", "speed")
 
 
 class DataError(Exception):
-    """Помилка у файлі даних (відсутній, пошкоджений або з некоректними значеннями)."""
+    pass
 
 
 def _is_int(value):
@@ -86,7 +85,7 @@ def validate_enemy(raw, index=0):
         "image": _text(raw, "image", where),
         "description": _text(raw, "description", where, required=False),
         "tile": _number(raw, "tile", where, required=True),
-        "replace_tile": _number(raw, "replace_tile", where, required=True),
+        "replace_tile": _number(raw, "replace_tile", where, default=1),
         "hp": _number(raw, "hp", where, minimum=1, required=True),
         "shield": _number(raw, "shield", where, minimum=0, required=True),
         "attack": _number(raw, "attack", where, minimum=0, required=True),
@@ -116,7 +115,6 @@ def parse_items(raw_list):
 
 
 def parse_enemies(raw_list):
-    """Повертає словник {номер_тайла: дані_ворога}."""
     if not isinstance(raw_list, list):
         raise DataError("enemies.json: очікувався список ворогів")
     enemies = {}

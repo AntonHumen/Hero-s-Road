@@ -1,4 +1,3 @@
-"""Характеристики персонажа. Модуль не залежить від pygame, тому легко тестується."""
 
 
 class Stats:
@@ -11,10 +10,6 @@ class Stats:
         self.speed = speed
 
     def take_damage(self, amount):
-        """Спочатку знімає броню, залишок іде в здоров'я.
-
-        Повертає (шкода броні, шкода здоров'ю).
-        """
         amount = max(0, amount)
         damage_to_shield = min(self.shield, amount)
         self.shield -= damage_to_shield
@@ -24,7 +19,6 @@ class Stats:
         return damage_to_shield, damage_to_hp
 
     def heal(self, amount):
-        """Лікує, не перевищуючи max_hp. Повертає фактично відновлене значення."""
         before = self.hp
         self.hp = min(self.max_hp, self.hp + max(0, amount))
         return self.hp - before
