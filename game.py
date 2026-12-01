@@ -9,7 +9,8 @@ import ui
 from assets import load_image
 from battle import Battle
 from character import Enemy, Hero, Item
-from config import MAP_HEIGHT, MAP_WIDTH, TILE_SIZE, TILE_ZOOM, quit_game
+from config import (FOG_DIM, MAP_HEIGHT, MAP_WIDTH, REVEAL_MS, TILE_SIZE, TILE_ZOOM,
+                    VISION_RADIUS, quit_game)
 from inventory import Inventory
 from mapgen import generate_level
 
@@ -40,28 +41,42 @@ class Game:
         self.inventory = Inventory()
         start = next(d for d in items if d["start"])
         self.inventory.equip(0, Item.from_data(start), self.hero)
+        self.revealed = {}
+        self._fog = None
 
 
     def _camera(self, lay):
         tile_px = max(8, round(TILE_SIZE * lay.scale * TILE_ZOOM))
         zoom = tile_px / TILE_SIZE
         vx, vy, vw, vh = lay.viewport
-        cols, rows = len(self.map[0]), len(self.map)
-        hero_x = self.hero.rect.centerx * zoom
-        hero_y = self.hero.rect.centery * zoom
-
-        def axis(start, size, map_px, hero_px):
-            if map_px <= size:
-                return start + (size - map_px) // 2
-            ideal = round(start + size / 2 - hero_px)
-            return max(start + size - map_px, min(start, ideal))
-
-        return tile_px, axis(vx, vw, cols * tile_px, hero_x), axis(vy, vh, rows * tile_px, hero_y)
+        hero_x, hero_y = self.hero.visual_pos()
+        hero_x = (hero_x + self.hero.tile_size / 2) * zoom
+        hero_y = (hero_y + self.hero.tile_size / 2) * zoom
+        ox = round(vx + vw / 2 - hero_x)
+        oy = round(vy + vh / 2 - hero_y)
+        return tile_px, ox, oy
 
     def _tile_surface(self, tile, zoom):
         raw = load_image(self.tile_paths[tile])
         size = (max(1, round(raw.get_width() * zoom)), max(1, round(raw.get_height() * zoom)))
         return load_image(self.tile_paths[tile], size)
+
+    def _fog_surface(self, tile_px, alpha):
+        if self._fog is None or self._fog.get_width() != tile_px:
+            self._fog = pygame.Surface((tile_px, tile_px))
+            self._fog.fill((0, 0, 0))
+        self._fog.set_alpha(alpha)
+        return self._fog
+
+    def _in_vision(self, x, y, hx, hy):
+        return (x - hx) ** 2 + (y - hy) ** 2 <= VISION_RADIUS * VISION_RADIUS
+
+    def _reveal(self, hx, hy, now):
+        rows, cols = len(self.map), len(self.map[0])
+        for y in range(max(0, hy - VISION_RADIUS), min(rows, hy + VISION_RADIUS + 1)):
+            for x in range(max(0, hx - VISION_RADIUS), min(cols, hx + VISION_RADIUS + 1)):
+                if self._in_vision(x, y, hx, hy):
+                    self.revealed.setdefault((x, y), now)
 
     def draw_world(self):
         screen = ui.screen()
@@ -73,14 +88,28 @@ class Game:
         vx, vy, vw, vh = lay.viewport
         cols, rows = len(self.map[0]), len(self.map)
 
+        hx, hy = self.hero.visual_pos()
+        tile_x, tile_y = self.hero.tile_pos
+        now = pygame.time.get_ticks()
+        self._reveal(tile_x, tile_y, now)
+
         screen.set_clip(pygame.Rect(vx, vy, vw, vh))
         first_col, last_col = max(0, (vx - ox) // tile_px), min(cols - 1, (vx + vw - ox) // tile_px)
         first_row, last_row = max(0, (vy - oy) // tile_px), min(rows - 1, (vy + vh - oy) // tile_px)
         for y in range(first_row, last_row + 1):
             row = self.map[y]
             for x in range(first_col, last_col + 1):
-                screen.blit(self._tile_surface(row[x], zoom), (ox + x * tile_px, oy + y * tile_px))
-        hero_pos = (ox + round(self.hero.rect.x * zoom), oy + round(self.hero.rect.y * zoom))
+                seen_at = self.revealed.get((x, y))
+                if seen_at is None:
+                    continue
+                pos = (ox + x * tile_px, oy + y * tile_px)
+                screen.blit(self._tile_surface(row[x], zoom), pos)
+                dark = 255 * (1 - min(1.0, (now - seen_at) / REVEAL_MS))
+                if FOG_DIM and not self._in_vision(x, y, tile_x, tile_y):
+                    dark = max(dark, FOG_DIM)
+                if dark >= 1:
+                    screen.blit(self._fog_surface(tile_px, int(dark)), pos)
+        hero_pos = (ox + round(hx * zoom), oy + round(hy * zoom))
         self.hero.draw(screen, hero_pos, tile_px)
         screen.set_clip(None)
 
@@ -97,16 +126,19 @@ class Game:
                 if event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
                         if menus.pause_menu(self.draw_world) == "menu":
-                            return "menu"
+                            return "paused"
                     elif event.key == pygame.K_q:
                         self.inventory.cycle()
+                    elif pygame.K_1 <= event.key <= pygame.K_4:
+                        self.inventory.selected = event.key - pygame.K_0
 
             self.hero.handle_input(pygame.key.get_pressed(), self.map, self.walkable)
             self.draw_world()
 
-            outcome = self._handle_tile()
-            if outcome:
-                return outcome
+            if not self.hero.moving:
+                outcome = self._handle_tile()
+                if outcome:
+                    return outcome
 
             pygame.display.flip()
             clock.tick(60)

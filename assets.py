@@ -17,8 +17,20 @@ def load_font(path, size):
     return pygame.font.Font(path, size)
 
 
-@lru_cache(maxsize=None)
+_sounds = {}
+_sfx = {"volume": 1.0}
+
+
 def load_sound(path, volume=1.0):
-    sound = pygame.mixer.Sound(path)
-    sound.set_volume(volume)
-    return sound
+    key = (path, volume)
+    if key not in _sounds:
+        sound = pygame.mixer.Sound(path)
+        sound.set_volume(volume * _sfx["volume"])
+        _sounds[key] = (sound, volume)
+    return _sounds[key][0]
+
+
+def set_sfx_volume(value):
+    _sfx["volume"] = value
+    for sound, base in _sounds.values():
+        sound.set_volume(base * value)

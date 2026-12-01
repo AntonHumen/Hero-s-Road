@@ -1,7 +1,7 @@
 import pygame
 
 from abilities import create_ability
-from assets import load_image
+from assets import load_image, load_sound
 from stats import Stats
 
 
@@ -12,13 +12,14 @@ class Hero:
         self.image = load_image(image_path, (size, size))
         self.rect = self.image.get_rect(topleft=pos)
 
-        self.move_cooldown = 200
-        self.last_move_time = pygame.time.get_ticks()
+        self.slide_ms = 140
+        self.slide_start = 0
+        self.from_pos = pos
+        self.moving = False
         self.tile_size = tile_size
         self.move_dir = None
 
-        self.walk_sound = pygame.mixer.Sound("audio/hotba.mp3")
-        self.walk_sound.set_volume(0.1)
+        self.walk_sound = load_sound("audio/hotba.mp3", 0.1)
 
         self.stats = Stats(hp=10, shield=0, attack=0, speed=0)
 
@@ -34,15 +35,30 @@ class Hero:
         return False
 
     def move(self, dx, dy):
-        now = pygame.time.get_ticks()
-        if now - self.last_move_time >= self.move_cooldown:
-            self.rect.x += dx
-            self.rect.y += dy
-            self.last_move_time = now
-            self.walk_sound.stop()
-            self.walk_sound.play()
+        self.from_pos = (self.rect.x, self.rect.y)
+        self.rect.x += dx
+        self.rect.y += dy
+        self.slide_start = pygame.time.get_ticks()
+        self.moving = True
+        self.walk_sound.stop()
+        self.walk_sound.play()
+
+    def visual_pos(self):
+        if not self.moving:
+            return float(self.rect.x), float(self.rect.y)
+        t = (pygame.time.get_ticks() - self.slide_start) / self.slide_ms
+        if t >= 1:
+            self.moving = False
+            return float(self.rect.x), float(self.rect.y)
+        t = t * t * (3 - 2 * t)
+        return (self.from_pos[0] + (self.rect.x - self.from_pos[0]) * t,
+                self.from_pos[1] + (self.rect.y - self.from_pos[1]) * t)
 
     def handle_input(self, keys, map_data, walkable_tiles):
+        self.visual_pos()
+        self.move_dir = None
+        if self.moving:
+            return
         ts = self.tile_size
         directions = (
             (pygame.K_w, 0, -ts, "up"),
@@ -50,7 +66,6 @@ class Hero:
             (pygame.K_a, -ts, 0, "left"),
             (pygame.K_d, ts, 0, "right"),
         )
-        self.move_dir = None
         for key, dx, dy, name in directions:
             if keys[key] and self.can_move_to(dx, dy, map_data, walkable_tiles):
                 self.move(dx, dy)

@@ -39,13 +39,27 @@ def main():
         sys.exit(1)
 
     state = "menu"
+    game = None
     while True:
         if state == "menu":
-            if menus.main_menu() == "quit":
+            choice = menus.main_menu(resumable=game is not None)
+            if choice == "quit":
                 break
+            if choice == "play" or game is None:
+                game = Game(items, enemies)
+            state = "play"
+        elif state == "restart":
+            game = Game(items, enemies)
             state = "play"
         else:
-            state = Game(items, enemies).run()
+            outcome = game.run()
+            if outcome == "paused":
+                state = "menu"
+            elif outcome == "menu":
+                game = None
+                state = "menu"
+            else:
+                state = outcome
     pygame.quit()
 
 

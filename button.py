@@ -1,5 +1,7 @@
 import pygame
 
+from assets import load_sound
+
 
 class _BaseButton:
 
@@ -14,8 +16,7 @@ class _BaseButton:
 
         self.sound = None
         if sound_path:
-            self.sound = pygame.mixer.Sound(sound_path)
-            self.sound.set_volume(0.1)
+            self.sound = load_sound(sound_path, 0.1)
 
         self.is_hovered = False
         self._font = None

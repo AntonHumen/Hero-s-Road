@@ -159,27 +159,53 @@ def generate_level(enemy_tiles, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT, seed
     n_enemies = enemy_count if enemy_count is not None else rng.randint(*ENEMY_RANGE)
 
     safe = [c for c in road if dist.get(c, 0) > SAFE_DISTANCE]
-    leaf_cells = [n for n in leaves if n != house and dist.get(n, 0) > 3]
-    chests = []
-    for _ in range(n_chests):
-        pool = [c for c in leaf_cells if c not in taken] or [c for c in safe if c not in taken]
-        cell = pick(pool)
-        if cell is None:
-            break
+    chests, enemies = [], []
+    count = len(enemy_tiles)
+
+    def add_chest(cell):
         chests.append(cell)
         taken.add(cell)
         objects.append(cell)
 
-    enemies = []
-    count = len(enemy_tiles)
-    for _ in range(n_enemies):
-        cell = pick([c for c in safe if c not in taken])
-        if cell is None:
-            break
+    def add_enemy(cell):
         level_ratio = min(0.999, max(0.0, dist[cell] / far + rng.uniform(-0.3, 0.3)))
         enemies.append((cell[0], cell[1], enemy_tiles[int(level_ratio * count)]))
         taken.add(cell)
         objects.append(cell)
+
+    n_chests = chest_count if chest_count is not None else rng.randint(*CHEST_RANGE)
+    n_enemies = enemy_count if enemy_count is not None else rng.randint(*ENEMY_RANGE)
+
+    dead_ends = sorted(n for n in leaves if n != house)
+    rng.shuffle(dead_ends)
+    for cell in dead_ends:
+        near_start = dist.get(cell, 0) <= SAFE_DISTANCE
+        chests_full = chest_count is not None and len(chests) >= chest_count
+        enemies_full = enemy_count is not None and len(enemies) >= enemy_count
+        if chests_full and enemies_full:
+            break
+        if near_start or enemies_full:
+            if chests_full:
+                continue
+            add_chest(cell)
+        elif chests_full:
+            add_enemy(cell)
+        elif len(chests) < n_chests and rng.random() < 0.5:
+            add_chest(cell)
+        else:
+            add_enemy(cell)
+
+    while len(chests) < n_chests:
+        cell = pick([c for c in safe if c not in taken])
+        if cell is None:
+            break
+        add_chest(cell)
+
+    while len(enemies) < n_enemies:
+        cell = pick([c for c in safe if c not in taken])
+        if cell is None:
+            break
+        add_enemy(cell)
 
     grid = [[rng.choice(FOREST_TILES) for _ in range(width)] for _ in range(height)]
     for (x, y), tile in road_tile.items():

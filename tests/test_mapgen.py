@@ -78,8 +78,8 @@ class MapGenTests(unittest.TestCase):
 
     def test_object_counts_and_tiles(self):
         for lv in self.levels(60):
-            self.assertTrue(CHEST_RANGE[0] - 2 <= len(lv.chests) <= CHEST_RANGE[1], f"seed {lv.seed}: {len(lv.chests)}")
-            self.assertTrue(ENEMY_RANGE[0] - 2 <= len(lv.enemies) <= ENEMY_RANGE[1], f"seed {lv.seed}: {len(lv.enemies)}")
+            self.assertTrue(CHEST_RANGE[0] - 2 <= len(lv.chests), f"seed {lv.seed}: {len(lv.chests)}")
+            self.assertTrue(ENEMY_RANGE[0] - 2 <= len(lv.enemies), f"seed {lv.seed}: {len(lv.enemies)}")
             for x, y, tile in lv.enemies:
                 self.assertIn(tile, ENEMIES)
                 self.assertEqual(lv.grid[y][x], tile)
@@ -106,6 +106,15 @@ class MapGenTests(unittest.TestCase):
         self.assertEqual((len(lv.enemies), len(lv.chests)), (4, 2))
         with self.assertRaises(ValueError):
             generate_level([])
+
+    def test_every_dead_end_has_enemy_or_chest(self):
+        for lv in self.levels(60):
+            cells = walkable_cells(lv)
+            occupied = {(x, y) for x, y, _ in lv.enemies} | set(lv.chests) | {lv.house}
+            for x, y in cells:
+                n = sum((x + dx, y + dy) in cells for dx, dy, _ in DIRS)
+                if n == 1:
+                    self.assertIn((x, y), occupied, f"seed {lv.seed} dead end {(x, y)}")
 
     def test_ring_road_exists(self):
         lv = generate_level(ENEMIES, seed=5)

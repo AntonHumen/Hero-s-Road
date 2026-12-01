@@ -22,6 +22,9 @@ ANIM_DISTANCE = 20
 ENEMY_FADE_SPEED = 5
 VICTORY_FADE_SPEED = 3
 SHIELD_ANIM_SPEED = 0.5
+SPEEDS = (1, 2, 3)
+AUTO_EXIT_MS = 700
+SPEED_BUTTONS = [(816 + i * 110, 245, 100, 56) for i in range(3)]
 
 POPUP_ANCHOR = {"hero": (HERO_POS[0] + 50, HERO_POS[1]),
                 "enemy": (ENEMY_POS[0] + 90, ENEMY_POS[1])}
@@ -59,6 +62,9 @@ class Battle:
             pressed_image_path="photo/pau_con/continue3.png",
             sound_path="audio/button.wav")
         self.buttons = [self.pause_button, self.continue_button]
+        self.speed = 1
+        self.finished_at = None
+        self.click_sound = load_sound("audio/button.wav", 0.1)
 
         self.turn = "hero" if hero.stats.speed >= enemy.stats.speed else "enemy"
         self.paused = True
@@ -112,6 +118,14 @@ class Battle:
                     self.hero.stats.restore_shield()
                 self.running = False
 
+            if event.type == pygame.KEYDOWN and pygame.K_1 <= event.key <= pygame.K_3:
+                self.speed = SPEEDS[event.key - pygame.K_1]
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                for value, rect in zip(SPEEDS, self._speed_rects()):
+                    if rect.collidepoint(event.pos) and self.speed != value:
+                        self.speed = value
+                        self.click_sound.play()
+
             for button in self.buttons:
                 button.handle_event(event)
 
@@ -150,11 +164,18 @@ class Battle:
             self._emit(Effect("enemy", "attack", self.bonus - bonus, "debuff"), level=2)
         self.bonus = bonus
 
+    @staticmethod
+    def _speed_rects(lay=None):
+        lay = lay or ui.layout()
+        return [pygame.Rect(lay.rect(*r)) for r in SPEED_BUTTONS]
+
     def _update_turn(self, now):
+        duration = ANIM_DURATION / self.speed
+        cooldown = ACTION_COOLDOWN / self.speed
         if self.animating:
             elapsed = now - self.anim_start
-            if elapsed < ANIM_DURATION:
-                progress = elapsed / ANIM_DURATION
+            if elapsed < duration:
+                progress = elapsed / duration
                 half = progress / 0.5 if progress < 0.5 else 1 - (progress - 0.5) / 0.5
                 self.offset = ANIM_DISTANCE * half
             else:
@@ -164,7 +185,7 @@ class Battle:
                 self._resolve_attack(now)
         else:
             self.offset = 0
-            if now - self.last_action > ACTION_COOLDOWN and not self.is_over:
+            if now - self.last_action > cooldown and not self.is_over:
                 self.animating = True
                 self.anim_start = now
 
@@ -211,14 +232,18 @@ class Battle:
 
     def _update_outcome(self):
         if not self.enemy.stats.is_alive():
-            self.enemy_alpha = max(0, self.enemy_alpha - ENEMY_FADE_SPEED)
+            self.enemy_alpha = max(0, self.enemy_alpha - ENEMY_FADE_SPEED * self.speed)
             if self.enemy_alpha == 0:
                 self.hero.stats.restore_shield()
                 if self.victory_alpha < 255:
                     if not self.victory_sound_played:
                         self.victory_sound.play()
                         self.victory_sound_played = True
-                    self.victory_alpha = min(255, self.victory_alpha + VICTORY_FADE_SPEED)
+                    self.victory_alpha = min(255, self.victory_alpha + VICTORY_FADE_SPEED * self.speed)
+                elif self.finished_at is None:
+                    self.finished_at = pygame.time.get_ticks()
+                elif pygame.time.get_ticks() - self.finished_at >= AUTO_EXIT_MS:
+                    self.running = False
         if not self.hero.stats.is_alive():
             self.result = "defeat"
             self.running = False
@@ -262,9 +287,21 @@ class Battle:
 
         for button in self.buttons:
             button.draw(screen)
+        self._draw_speed_buttons(lay, screen)
 
         self.inventory.draw(screen)
         hud.draw_item_stats(screen, self.inventory.item_at(pygame.mouse.get_pos()))
+
+    def _draw_speed_buttons(self, lay, screen):
+        mouse = pygame.mouse.get_pos()
+        for value, rect in zip(SPEEDS, self._speed_rects(lay)):
+            state = ""
+            if value == self.speed:
+                state += "_active"
+            if rect.collidepoint(mouse):
+                state += "_hover"
+            sprite = load_image(f"photo/pau_con/speed{value}{state}.png", rect.size)
+            screen.blit(sprite, rect.topleft)
 
     def _draw_stats(self, lay, screen):
         font = hud.hud_font()
